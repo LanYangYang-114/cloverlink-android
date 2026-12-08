@@ -1,0 +1,34 @@
+plugins {
+    id 'com.android.application' version '9.2.1'
+}
+
+android {
+    namespace 'top.lyyweb.cloverlink'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'top.lyyweb.cloverlink'
+        minSdk 21
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError true }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.each { output -> output.outputFileName.set('cloverlink.apk') }
+    }
+}
+
+dependencies {
+    implementation 'org.bouncycastle:bcprov-jdk15to18:1.87'
+    implementation 'com.google.protobuf:protobuf-javalite:3.25.8'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}

@@ -1,0 +1,20 @@
+# Local tooling and build output
+.gradle/
+.gradle-local/
+.idea/
+*.iml
+.kotlin/
+**/build/
+local.properties
+/dist/
+
+# Signing keys and local configuration
+*.jks
+*.keystore
+keystore.properties
+.env
+
+# Python smoke test
+.venv/
+__pycache__/
+*.pyc

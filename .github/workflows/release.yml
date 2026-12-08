@@ -1,0 +1,73 @@
+name: Release Android APK
+
+on:
+  push:
+    tags: ['**']
+
+jobs:
+  release:
+    if: ${{ github.event.created && !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: release
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - name: Set up Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build unsigned release APK
+        run: bash ./gradlew --no-daemon :app:assembleRelease
+      - name: Sign and verify release APK
+        env:
+          ANDROID_SIGNING_SECRET: ${{ secrets.ANDROID_SIGNING_SECRET }}
+        run: |
+          if [[ -z "$ANDROID_SIGNING_SECRET" ]]; then
+            echo '::error::Set ANDROID_SIGNING_SECRET in the release environment.'
+            exit 1
+          fi
+          IFS=: read -r ANDROID_KEYSTORE_PASSWORD keystore_base64 <<< "$ANDROID_SIGNING_SECRET"
+          if [[ ! "$ANDROID_KEYSTORE_PASSWORD" =~ ^[0-9a-f]{64}$ || ! "$keystore_base64" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+            echo '::error::Invalid ANDROID_SIGNING_SECRET format.'
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "$ANDROID_KEYSTORE_PASSWORD" "$keystore_base64"
+          export ANDROID_KEYSTORE_PASSWORD
+          unset ANDROID_SIGNING_SECRET
+
+          signing_dir=$(mktemp -d)
+          trap 'rm -f -- "$signing_dir/release.p12" "$signing_dir/aligned.apk"; rmdir -- "$signing_dir"' EXIT
+          printf '%s' "$keystore_base64" | base64 --decode > "$signing_dir/release.p12"
+          unset keystore_base64
+
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$RUNNER_TEMP/cloverlink.apk"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/cloverlink.apk "$signing_dir/aligned.apk"
+          "$tools/apksigner" sign --ks "$signing_dir/release.p12" --ks-type PKCS12 \
+            --ks-key-alias cloverlink --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEYSTORE_PASSWORD --v4-signing-enabled false \
+            --out "$apk" "$signing_dir/aligned.apk"
+          "$tools/apksigner" verify --verbose "$apk"
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk="$RUNNER_TEMP/cloverlink.apk"
+          if gh release view -- "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload -- "$GITHUB_REF_NAME" "$apk"
+          else
+            gh release create --verify-tag --generate-notes -- "$GITHUB_REF_NAME" "$apk"
+          fi
